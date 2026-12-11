@@ -1,0 +1,9 @@
+# Local state written by the status line
+daily-budget-state.json
+*.bak-daily-budget
+
+# Editor / OS clutter
+.vscode/
+.DS_Store
+Thumbs.db
+__pycache__/
