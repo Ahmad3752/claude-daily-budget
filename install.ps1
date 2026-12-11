@@ -49,8 +49,13 @@ $reset7d = [DateTimeOffset]::UtcNow.AddDays(5).ToUnixTimeSeconds()
 $sample = '{"rate_limits":{"five_hour":{"used_percentage":22,"resets_at":' + $reset5h + '},"seven_day":{"used_percentage":40,"resets_at":' + $reset7d + '}}}'
 Write-Host ''
 Write-Host 'Self-test (fake numbers: week 40% used, resets in 5 days):'
+# The script prints UTF-8 (like Claude Code expects); read and show it as UTF-8 too,
+# otherwise the console's old code page turns the bar into garbage like "Γûæ".
+$prevEnc = [Console]::OutputEncoding
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}
 $out = $sample | powershell -NoProfile -ExecutionPolicy Bypass -File $dst
 Write-Host $out
+try { [Console]::OutputEncoding = $prevEnc } catch {}
 Remove-Item $env:DAILY_BUDGET_STATE -ErrorAction SilentlyContinue
 Remove-Item Env:\DAILY_BUDGET_STATE -ErrorAction SilentlyContinue
 
