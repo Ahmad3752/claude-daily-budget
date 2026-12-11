@@ -50,7 +50,7 @@ $sample = '{"rate_limits":{"five_hour":{"used_percentage":22,"resets_at":' + $re
 Write-Host ''
 Write-Host 'Self-test (fake numbers: week 40% used, resets in 5 days):'
 # The script prints UTF-8 (like Claude Code expects); read and show it as UTF-8 too,
-# otherwise the console's old code page turns the bar into garbage like "Γûæ".
+# otherwise the console's old code page turns the bar into garbage characters.
 $prevEnc = [Console]::OutputEncoding
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}
 $out = $sample | powershell -NoProfile -ExecutionPolicy Bypass -File $dst
