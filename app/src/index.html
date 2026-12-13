@@ -13,13 +13,14 @@ body{font:13px/1.4 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var
 body:active{cursor:grabbing}
 .w{position:absolute;left:8px;right:8px;bottom:8px}
 .pet{position:relative;height:150px;margin-bottom:-26px;pointer-events:none;z-index:2}
+.pet svg{pointer-events:auto;cursor:pointer}
 .pet svg{display:block;height:100%;width:auto;margin:0 auto;overflow:visible}
-.say{position:absolute;top:6px;right:0;z-index:3;background:#fff;color:#2b2433;border-radius:12px;padding:5px 9px;font-weight:600;font-size:12px;max-width:130px;box-shadow:0 4px 14px rgba(0,0,0,.3);opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s;pointer-events:none}
+.say{position:absolute;bottom:calc(100% - 18px);right:6px;z-index:3;background:#fff;color:#2b2433;border-radius:12px;padding:5px 9px;font-weight:600;font-size:12px;max-width:130px;box-shadow:0 4px 14px rgba(0,0,0,.3);opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s;pointer-events:none}
 .say::after{content:"";position:absolute;left:12px;bottom:-6px;border:6px solid transparent;border-top-color:#fff;border-bottom:0}
 .say.on,body:hover .say{opacity:1;transform:none}
 .say:empty{display:none}
 .card{position:relative;z-index:1;background:var(--card);border:1px solid var(--edge);border-radius:14px;padding:22px 13px 10px;box-shadow:0 8px 22px rgba(0,0,0,.45)}
-.x{position:absolute;top:5px;right:6px;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--mute);font-size:15px;line-height:1;cursor:pointer;opacity:0;transition:opacity .2s}
+.x{position:absolute;top:5px;right:6px;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:var(--mute);font-size:15px;line-height:1;cursor:pointer;opacity:.55;transition:opacity .2s}
 body:hover .x{opacity:1}.x:hover{background:#2e2740;color:var(--ink)}
 .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .mood{font-weight:700;font-size:15px}
@@ -37,7 +38,7 @@ body:hover .x{opacity:1}.x:hover{background:#2e2740;color:var(--ink)}
   <div class="pet" id="pet"></div>
   <div class="say" id="say"></div>
   <div class="card">
-    <button class="x" id="x" title="Hide until Claude opens again (or click the tray icon)">&times;</button>
+    <button class="x" id="x" title="Hide for today. It keeps counting; click the cat in the tray to bring it back.">&times;</button>
     <div class="top"><span class="mood" id="mood">Waking up&hellip;</span><span class="pct" id="pct"></span></div>
     <div class="track"><i id="bar" style="width:0"></i></div>
     <div class="row"><span>Today</span><b id="today">&ndash;</b></div>

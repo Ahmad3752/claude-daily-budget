@@ -3,6 +3,8 @@
   const $ = (id) => document.getElementById(id);
   const T = window.__TAURI__;
   let lastMood = -1;
+  let current = 'cat';
+  let last = null;
   let sayTimer = 0;
 
   const fmtLeft = (secs) => {
@@ -21,7 +23,9 @@
   }
 
   function render(s) {
-    const pet = s && s.pet === 'plant' ? plant : cat;
+    if (s) last = s;
+    current = (s && PETS[s.pet]) ? s.pet : 'cat';
+    const pet = PETS[current];
     if (!s || !s.ok) {
       $('pet').innerHTML = pet(0.6);
       $('say').textContent = '';
@@ -55,18 +59,46 @@
     }
   }
 
+  // x: hide for today. The app keeps running and counting in the background.
   $('x').addEventListener('click', (ev) => {
     ev.stopPropagation();
-    T.core.invoke('hide_widget');
+    say('Hiding for today. Click my face in the tray to bring me back.', 3000);
+    setTimeout(() => T.core.invoke('hide_widget'), 2600);
   });
 
-  // Drag the whole widget around.
+  // Click the pet to switch: cat -> plant -> candle -> cat. Drag anywhere to move.
+  const NEXT = { cat: 'plant', plant: 'candle', candle: 'cat' };
+  let down = null;
   document.addEventListener('mousedown', (ev) => {
     if (ev.button !== 0 || ev.target.closest('button')) return;
-    T.window.getCurrentWindow().startDragging();
+    down = { x: ev.screenX, y: ev.screenY, onPet: !!ev.target.closest('#pet svg') };
+  });
+  document.addEventListener('mousemove', (ev) => {
+    if (down && Math.abs(ev.screenX - down.x) + Math.abs(ev.screenY - down.y) > 4) {
+      down = null;
+      T.window.getCurrentWindow().startDragging();
+    }
+  });
+  document.addEventListener('mouseup', () => {
+    if (down && down.onPet) {
+      const pet = NEXT[current] || 'cat';
+      if (last) render(Object.assign({}, last, { pet }));
+      T.core.invoke('set_pet', { pet });
+    }
+    down = null;
   });
 
-  document.addEventListener('dblclick', () => T.core.invoke('refresh_now'));
+  // Eyes follow the mouse anywhere on screen (the app sends its position).
+  const petEl = $('pet');
+  T.event.listen('cursor', (ev) => {
+    const [cx, cy] = ev.payload;
+    const r = petEl.getBoundingClientRect();
+    const ex = r.left + r.width / 2, ey = r.top + r.height * 0.45;
+    const dx = cx - ex, dy = cy - ey, d = Math.hypot(dx, dy) || 1;
+    const k = Math.min(1, d / 90) * 4.6;
+    petEl.style.setProperty('--lx', ((dx / d) * k).toFixed(2) + 'px');
+    petEl.style.setProperty('--ly', ((dy / d) * k * 0.7).toFixed(2) + 'px');
+  });
 
   T.event.listen('status', (ev) => render(ev.payload));
   T.core.invoke('get_status').then(render);
