@@ -169,13 +169,19 @@ pub fn compute(
     now: DateTime<Local>,
 ) -> (Status, DayState) {
     let today = now.format("%Y-%m-%d").to_string();
+    let yesterday = (now.date_naive() - chrono::Days::new(1)).format("%Y-%m-%d").to_string();
     let midnight = local_midnight(now);
 
+    // Where did today start? Today's saved start if we have one. Otherwise the
+    // last reading from yesterday, so usage before the first check of the day
+    // (app closed, PC asleep) still counts toward today instead of vanishing.
     let mut start = week;
     if let Some(p) = prev {
         let same_week = (p.reset_at - reset_at).abs() < 3600;
-        if p.date == today && same_week && week >= p.start_pct {
+        if same_week && p.date == today && week >= p.start_pct {
             start = p.start_pct;
+        } else if same_week && p.date == yesterday && week >= p.last_pct {
+            start = p.last_pct;
         }
     }
 
@@ -259,6 +265,76 @@ pub fn claude_running() -> bool {
     }
 }
 
+/// Process name (lowercase, like "claude.exe") and id of the window in front.
+#[cfg(windows)]
+pub fn foreground_app() -> Option<(u32, String)> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
+        UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
+    };
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return None;
+        }
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return Some((pid, String::new()));
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        if ok == 0 {
+            return Some((pid, String::new()));
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+        Some((pid, name))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn foreground_app() -> Option<(u32, String)> {
+    None
+}
+
+const TERMINALS: &[&str] = &[
+    "windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe", "openconsole.exe",
+    "wezterm-gui.exe", "alacritty.exe", "mintty.exe", "hyper.exe", "tabby.exe", "warp.exe", "bash.exe",
+];
+const EDITORS: &[&str] = &["code.exe", "code - insiders.exe", "cursor.exe", "windsurf.exe"];
+
+/// What's in front, as far as the buddy cares.
+#[derive(Debug, PartialEq)]
+pub enum Front {
+    /// The buddy itself (being dragged or clicked).
+    Own,
+    /// The Claude desktop app.
+    Claude,
+    /// A terminal or VS Code, which may be running Claude Code.
+    Host,
+    Other,
+    Unknown,
+}
+
+pub fn classify(front: Option<(u32, String)>, own_pid: u32) -> Front {
+    match front {
+        None => Front::Unknown,
+        Some((pid, _)) if pid == own_pid => Front::Own,
+        Some((_, name)) if name.is_empty() => Front::Unknown,
+        Some((_, name)) if name == "claude.exe" => Front::Claude,
+        Some((_, name)) if TERMINALS.contains(&name.as_str()) || EDITORS.contains(&name.as_str()) => Front::Host,
+        Some(_) => Front::Other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +356,31 @@ mod tests {
         assert_eq!(tue.start, 50.0, "new day starts from yesterday's total");
         assert!(tue.allow < 100.0 / 7.0);
         assert!((tue.energy - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn usage_before_first_check_still_counts() {
+        let reset = at(7, 9).timestamp();
+        // Last reading Monday evening: 40% of the week used.
+        let (_, mon) = compute(40.0, reset, None, None, at(0, 18));
+        // App wasn't running Tuesday morning; first check at 18:00 sees 52%.
+        let (tue, _) = compute(52.0, reset, None, Some(&mon), at(1, 18));
+        assert_eq!(tue.start, 40.0, "Tuesday starts from Monday's last reading");
+        assert_eq!(tue.used_today, 12.0, "the day's usage is not reset to zero");
+        // Days-old state is not used as today's start.
+        let (fri, _) = compute(60.0, reset, None, Some(&mon), at(4, 18));
+        assert_eq!(fri.start, 60.0);
+    }
+
+    #[test]
+    fn classifies_front_window() {
+        let f = |n: &str| classify(Some((10, n.to_string())), 99);
+        assert_eq!(f("claude.exe"), Front::Claude);
+        assert_eq!(f("windowsterminal.exe"), Front::Host);
+        assert_eq!(f("code.exe"), Front::Host);
+        assert_eq!(f("explorer.exe"), Front::Other);
+        assert_eq!(classify(Some((99, "budget-buddy.exe".into())), 99), Front::Own);
+        assert_eq!(classify(None, 99), Front::Unknown);
     }
 
     #[test]

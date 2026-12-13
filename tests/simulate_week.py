@@ -18,18 +18,17 @@ def tick(day: int, week: float) -> dict:
     """One status line refresh on `day` (0 = Monday) with the weekly % at `week`."""
     global state
     midnight = day * DAY
-    new_day = not (
-        state
-        and state["date"] == day
-        and abs(state["reset"] - RESET) < 3600
-        and week >= state["start"]
-    )
-    start = week if new_day else state["start"]
+    start = week
+    if state and abs(state["reset"] - RESET) < 3600:
+        if state["date"] == day and week >= state["start"]:
+            start = state["start"]
+        elif state["date"] == day - 1 and week >= state["last"]:
+            start = state["last"]  # usage before the first check still counts today
     days_left = max(1.0, (RESET - midnight) / DAY)
     allow = max(0.0, 100 - start) / days_left
     used = max(0.0, week - start)
     after = max(0.0, 100 - week) / max(1.0, days_left - 1)
-    state = {"date": day, "reset": RESET, "start": start}
+    state = {"date": day, "reset": RESET, "start": start, "last": week}
     ratio = used / allow if allow else 1.0
     print(
         f"day {day}  week {week:5.1f}%  today {used:4.1f}/{allow:4.1f}%  "

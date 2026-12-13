@@ -90,12 +90,18 @@ try {
     }
 
     # ---- decide where "today" started ----
-    $newDay = $true
-    if ($state -and $state.date -eq $today -and ($null -ne $state.startPct)) {
+    # Today's saved start if we have one; otherwise yesterday's last reading, so
+    # usage before the first check of the day still counts toward today.
+    $start = $week
+    $yesterday = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd', $inv)
+    if ($state -and ($null -ne $state.startPct)) {
         $sameWeek = [Math]::Abs([long]$state.resetAt - $resetAt) -lt 3600
-        if ($sameWeek -and $week -ge [double]$state.startPct) { $newDay = $false }
+        if ($sameWeek -and $state.date -eq $today -and $week -ge [double]$state.startPct) {
+            $start = [double]$state.startPct
+        } elseif ($sameWeek -and $state.date -eq $yesterday -and ($null -ne $state.lastPct) -and $week -ge [double]$state.lastPct) {
+            $start = [double]$state.lastPct
+        }
     }
-    if ($newDay) { $start = $week } else { $start = [double]$state.startPct }
 
     # ---- the math ----
     $daysLeft  = [Math]::Max(1.0, ($resetAt - $midnight) / 86400.0)   # days left incl. today (fractional)
