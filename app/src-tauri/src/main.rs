@@ -1,31 +1,45 @@
-// Budget Buddy: a desktop cat that shows how much of today's Claude budget is left.
+// Budget Buddy: a desktop pet that shows how much of today's Claude budget is left.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod usage;
 
+use chrono::Local;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, sync::Mutex, time::Duration};
+use std::{fs, path::PathBuf, sync::Mutex, time::{Duration, Instant}};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition,
+    AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, Wry,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use usage::Front;
 
 const POLL_SECS: u64 = 60;
-const WATCH_SECS: u64 = 4;
+const FRONT_MS: u64 = 400;
+const CLAUDE_CHECK_EVERY: u32 = 10; // x FRONT_MS
+const EYES_MS: u64 = 50;
+const SHOW_GRACE_SECS: u64 = 8;
+const PETS: [&str; 3] = ["cat", "plant", "candle"];
+const MODES: [(&str, &str); 3] = [
+    ("focus", "Show on Claude windows only"),
+    ("running", "Show while Claude is running"),
+    ("always", "Always show"),
+];
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 struct Settings {
     pet: String,
-    only_with_claude: bool,
+    /// "focus", "running" or "always".
+    mode: String,
     placed: bool,
+    /// Date (YYYY-MM-DD) the buddy was hidden with the x. Hidden for the rest of that day.
+    hidden_on: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { pet: "cat".into(), only_with_claude: true, placed: false }
+        Self { pet: "cat".into(), mode: "focus".into(), placed: false, hidden_on: String::new() }
     }
 }
 
@@ -33,8 +47,16 @@ impl Default for Settings {
 struct AppState {
     settings: Mutex<Settings>,
     status: Mutex<usage::Status>,
-    hidden_by_user: Mutex<bool>,
-    claude_was_running: Mutex<bool>,
+    shown: Mutex<bool>,
+    claude_running: Mutex<bool>,
+    /// After you ask to see the buddy, keep it up for a moment whatever is in front.
+    force_until: Mutex<Option<Instant>>,
+    pet_items: Mutex<Vec<(String, CheckMenuItem<Wry>)>>,
+    mode_items: Mutex<Vec<(String, CheckMenuItem<Wry>)>>,
+}
+
+fn today() -> String {
+    Local::now().format("%Y-%m-%d").to_string()
 }
 
 fn settings_path(app: &AppHandle) -> Option<PathBuf> {
@@ -42,10 +64,17 @@ fn settings_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn load_settings(app: &AppHandle) -> Settings {
-    settings_path(app)
+    let mut s: Settings = settings_path(app)
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if !PETS.contains(&s.pet.as_str()) {
+        s.pet = "cat".into();
+    }
+    if !MODES.iter().any(|(m, _)| *m == s.mode) {
+        s.mode = "focus".into();
+    }
+    s
 }
 
 fn save_settings(app: &AppHandle, s: &Settings) {
@@ -57,6 +86,17 @@ fn save_settings(app: &AppHandle, s: &Settings) {
             let _ = fs::write(p, json);
         }
     }
+}
+
+fn update_settings(app: &AppHandle, f: impl FnOnce(&mut Settings)) -> Settings {
+    let st = app.state::<AppState>();
+    let s = {
+        let mut s = st.settings.lock().unwrap();
+        f(&mut s);
+        s.clone()
+    };
+    save_settings(app, &s);
+    s
 }
 
 fn current_status(app: &AppHandle) -> usage::Status {
@@ -93,36 +133,76 @@ fn spawn_refresh(app: &AppHandle) {
     });
 }
 
-fn set_visible(app: &AppHandle, show: bool) {
-    if let Some(w) = app.get_webview_window("main") {
-        let vis = w.is_visible().unwrap_or(false);
-        if show && !vis {
-            let _ = w.show();
-        } else if !show && vis {
-            let _ = w.hide();
-        }
-    }
-}
-
-fn update_visibility(app: &AppHandle) {
-    let st = app.state::<AppState>();
-    let only = st.settings.lock().unwrap().only_with_claude;
-    let running = if only { usage::claude_running() } else { true };
+/// Show or hide without taking focus away from the window you're working in.
+fn native_show(w: &WebviewWindow, show: bool) {
+    #[cfg(windows)]
     {
-        let mut was = st.claude_was_running.lock().unwrap();
-        if running && !*was {
-            // Claude just opened: bring the buddy back even if it was hidden last time.
-            *st.hidden_by_user.lock().unwrap() = false;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
+        if let Ok(h) = w.hwnd() {
+            unsafe {
+                ShowWindow(h.0 as _, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
+            }
+            return;
         }
-        *was = running;
     }
-    let hidden = *st.hidden_by_user.lock().unwrap();
-    set_visible(app, !hidden && running);
+    let _ = if show { w.show() } else { w.hide() };
 }
 
-fn show_now(app: &AppHandle) {
-    *app.state::<AppState>().hidden_by_user.lock().unwrap() = false;
-    set_visible(app, true);
+fn set_shown(app: &AppHandle, show: bool) {
+    let st = app.state::<AppState>();
+    let mut shown = st.shown.lock().unwrap();
+    if *shown == show {
+        return;
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        native_show(&w, show);
+        *shown = show;
+    }
+}
+
+fn is_hidden_today(app: &AppHandle) -> bool {
+    app.state::<AppState>().settings.lock().unwrap().hidden_on == today()
+}
+
+fn decide(app: &AppHandle) {
+    if is_hidden_today(app) {
+        set_shown(app, false);
+        return;
+    }
+    let st = app.state::<AppState>();
+    if let Some(until) = *st.force_until.lock().unwrap() {
+        if Instant::now() < until {
+            set_shown(app, true);
+            return;
+        }
+    }
+    let mode = st.settings.lock().unwrap().mode.clone();
+    let running = *st.claude_running.lock().unwrap();
+    let show = match mode.as_str() {
+        "always" => true,
+        "running" => running,
+        _ => match usage::classify(usage::foreground_app(), std::process::id()) {
+            Front::Claude => true,
+            Front::Host => running,
+            Front::Own => return, // you're dragging or clicking it: leave it be
+            Front::Unknown => {
+                if cfg!(windows) {
+                    return;
+                } else {
+                    running
+                }
+            }
+            Front::Other => false,
+        },
+    };
+    set_shown(app, show);
+}
+
+/// Bring the buddy back (tray click, Start menu, or opening the .exe again).
+fn bring_back(app: &AppHandle) {
+    update_settings(app, |s| s.hidden_on.clear());
+    *app.state::<AppState>().force_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(SHOW_GRACE_SECS));
+    set_shown(app, true);
 }
 
 #[tauri::command]
@@ -132,13 +212,38 @@ fn get_status(app: AppHandle) -> usage::Status {
 
 #[tauri::command]
 fn hide_widget(app: AppHandle) {
-    *app.state::<AppState>().hidden_by_user.lock().unwrap() = true;
-    set_visible(&app, false);
+    let t = today();
+    update_settings(&app, |s| s.hidden_on = t);
+    set_shown(&app, false);
 }
 
 #[tauri::command]
 fn refresh_now(app: AppHandle) {
     spawn_refresh(&app);
+}
+
+fn apply_pet(app: &AppHandle, pet: &str) {
+    if !PETS.contains(&pet) {
+        return;
+    }
+    update_settings(app, |s| s.pet = pet.to_string());
+    for (id, item) in app.state::<AppState>().pet_items.lock().unwrap().iter() {
+        let _ = item.set_checked(id == pet);
+    }
+    push_status(app);
+}
+
+#[tauri::command]
+fn set_pet(app: AppHandle, pet: String) {
+    apply_pet(&app, &pet);
+}
+
+fn apply_mode(app: &AppHandle, mode: &str) {
+    update_settings(app, |s| s.mode = mode.to_string());
+    for (id, item) in app.state::<AppState>().mode_items.lock().unwrap().iter() {
+        let _ = item.set_checked(id == mode);
+    }
+    decide(app);
 }
 
 fn place_bottom_right(app: &AppHandle) {
@@ -154,7 +259,7 @@ fn place_bottom_right(app: &AppHandle) {
 
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_now(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bring_back(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -162,7 +267,7 @@ fn main() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![get_status, hide_widget, refresh_now])
+        .invoke_handler(tauri::generate_handler![get_status, hide_widget, refresh_now, set_pet])
         .setup(|app| {
             let handle = app.handle().clone();
             let mut settings = load_settings(&handle);
@@ -178,81 +283,73 @@ fn main() {
 
             // Tray menu
             let show_i = MenuItem::with_id(app, "show", "Show buddy", true, None::<&str>)?;
-            let hide_i = MenuItem::with_id(app, "hide", "Hide buddy", true, None::<&str>)?;
-            let cat_i = CheckMenuItem::with_id(app, "cat", "Cat", true, settings.pet == "cat", None::<&str>)?;
-            let plant_i = CheckMenuItem::with_id(app, "plant", "Plant", true, settings.pet == "plant", None::<&str>)?;
-            let only_i = CheckMenuItem::with_id(
-                app,
-                "only",
-                "Only show while Claude is open",
-                true,
-                settings.only_with_claude,
-                None::<&str>,
-            )?;
+            let hide_i = MenuItem::with_id(app, "hide", "Hide for today", true, None::<&str>)?;
+            let mut pet_items = Vec::new();
+            for (id, label) in [("cat", "Cat"), ("plant", "Plant"), ("candle", "Candle")] {
+                let item = CheckMenuItem::with_id(app, format!("pet:{id}"), label, true, settings.pet == id, None::<&str>)?;
+                pet_items.push((id.to_string(), item));
+            }
+            let mut mode_items = Vec::new();
+            for (id, label) in MODES {
+                let item = CheckMenuItem::with_id(app, format!("mode:{id}"), label, true, settings.mode == id, None::<&str>)?;
+                mode_items.push((id.to_string(), item));
+            }
             let auto_on = handle.autolaunch().is_enabled().unwrap_or(false);
             let auto_i = CheckMenuItem::with_id(app, "auto", "Start with Windows", true, auto_on, None::<&str>)?;
             let refresh_i = MenuItem::with_id(app, "refresh", "Refresh now", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let sep1 = PredefinedMenuItem::separator(app)?;
-            let sep2 = PredefinedMenuItem::separator(app)?;
-            let sep3 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(
-                app,
-                &[&show_i, &hide_i, &sep1, &cat_i, &plant_i, &sep2, &only_i, &auto_i, &sep3, &refresh_i, &quit_i],
-            )?;
+            let seps = [
+                PredefinedMenuItem::separator(app)?,
+                PredefinedMenuItem::separator(app)?,
+                PredefinedMenuItem::separator(app)?,
+            ];
 
-            let (cat_c, plant_c, only_c, auto_c) = (cat_i.clone(), plant_i.clone(), only_i.clone(), auto_i.clone());
+            let menu = Menu::new(app)?;
+            menu.append_items(&[&show_i, &hide_i, &seps[0]])?;
+            for (_, item) in &pet_items {
+                menu.append(item)?;
+            }
+            menu.append(&seps[1])?;
+            for (_, item) in &mode_items {
+                menu.append(item)?;
+            }
+            menu.append_items(&[&auto_i, &seps[2], &refresh_i, &quit_i])?;
+
+            *app.state::<AppState>().pet_items.lock().unwrap() = pet_items;
+            *app.state::<AppState>().mode_items.lock().unwrap() = mode_items;
+
+            let auto_c = auto_i.clone();
             let mut tray = TrayIconBuilder::with_id("tray")
                 .tooltip("Budget Buddy")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| {
-                    let st = app.state::<AppState>();
-                    match event.id().as_ref() {
-                        "show" => show_now(app),
-                        "hide" => hide_widget(app.clone()),
-                        "cat" | "plant" => {
-                            let pet = event.id().as_ref().to_string();
-                            let _ = cat_c.set_checked(pet == "cat");
-                            let _ = plant_c.set_checked(pet == "plant");
-                            let s = {
-                                let mut s = st.settings.lock().unwrap();
-                                s.pet = pet;
-                                s.clone()
-                            };
-                            save_settings(app, &s);
-                            push_status(app);
+                    let id = event.id().as_ref().to_string();
+                    if let Some(pet) = id.strip_prefix("pet:") {
+                        apply_pet(app, pet);
+                    } else if let Some(mode) = id.strip_prefix("mode:") {
+                        apply_mode(app, mode);
+                    } else {
+                        match id.as_str() {
+                            "show" => bring_back(app),
+                            "hide" => hide_widget(app.clone()),
+                            "auto" => {
+                                let on = auto_c.is_checked().unwrap_or(false);
+                                let _ = if on { app.autolaunch().enable() } else { app.autolaunch().disable() };
+                            }
+                            "refresh" => spawn_refresh(app),
+                            "quit" => app.exit(0),
+                            _ => {}
                         }
-                        "only" => {
-                            let on = only_c.is_checked().unwrap_or(true);
-                            let s = {
-                                let mut s = st.settings.lock().unwrap();
-                                s.only_with_claude = on;
-                                s.clone()
-                            };
-                            save_settings(app, &s);
-                            update_visibility(app);
-                        }
-                        "auto" => {
-                            let on = auto_c.is_checked().unwrap_or(false);
-                            let _ = if on { app.autolaunch().enable() } else { app.autolaunch().disable() };
-                        }
-                        "refresh" => spawn_refresh(app),
-                        "quit" => app.exit(0),
-                        _ => {}
                     }
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                         let app = tray.app_handle();
-                        let visible = app
-                            .get_webview_window("main")
-                            .and_then(|w| w.is_visible().ok())
-                            .unwrap_or(false);
-                        if visible {
+                        if *app.state::<AppState>().shown.lock().unwrap() {
                             hide_widget(app.clone());
                         } else {
-                            show_now(app);
+                            bring_back(app);
                         }
                     }
                 });
@@ -261,7 +358,7 @@ fn main() {
             }
             tray.build(app)?;
 
-            // Read usage every minute.
+            // Read usage every minute, even while the buddy is hidden.
             let h = handle.clone();
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -272,11 +369,39 @@ fn main() {
                 }
             });
 
-            // Show the buddy while a Claude app is open.
+            // Show the buddy only where it belongs.
             let h2 = handle.clone();
-            std::thread::spawn(move || loop {
-                update_visibility(&h2);
-                std::thread::sleep(Duration::from_secs(WATCH_SECS));
+            std::thread::spawn(move || {
+                let mut tick: u32 = 0;
+                loop {
+                    if tick % CLAUDE_CHECK_EVERY == 0 {
+                        let running = usage::claude_running();
+                        *h2.state::<AppState>().claude_running.lock().unwrap() = running;
+                    }
+                    decide(&h2);
+                    tick = tick.wrapping_add(1);
+                    std::thread::sleep(Duration::from_millis(FRONT_MS));
+                }
+            });
+
+            // Tell the pet where the mouse is, so its eyes can follow it.
+            let h3 = handle.clone();
+            std::thread::spawn(move || {
+                let mut last = (f64::NAN, f64::NAN);
+                loop {
+                    std::thread::sleep(Duration::from_millis(EYES_MS));
+                    if !*h3.state::<AppState>().shown.lock().unwrap() {
+                        continue;
+                    }
+                    let (Some(w), Ok(c)) = (h3.get_webview_window("main"), h3.cursor_position()) else { continue };
+                    let (Ok(pos), Ok(scale)) = (w.outer_position(), w.scale_factor()) else { continue };
+                    let x = (c.x - pos.x as f64) / scale;
+                    let y = (c.y - pos.y as f64) / scale;
+                    if (x - last.0).abs() > 0.5 || (y - last.1).abs() > 0.5 || last.0.is_nan() {
+                        last = (x, y);
+                        let _ = w.emit("cursor", (x, y));
+                    }
+                }
             });
 
             Ok(())
