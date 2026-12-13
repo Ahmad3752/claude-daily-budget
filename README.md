@@ -24,7 +24,14 @@ The bar is green until you've used 75% of today's budget, then yellow, then red 
 
 The numbers are the same ones `/usage` shows. They come from the `rate_limits` data Claude Code passes to [status line scripts](https://code.claude.com/docs/en/statusline), which is available on Pro and Max plans after the first reply in a session.
 
-## Install (Windows)
+## Two ways to see it
+
+- **Budget Buddy, a desktop cat** that sits on top of your screen while the Claude desktop app, Claude Code or Claude in VS Code is open. Its energy drops as you use today's budget. See [app/README.md](app/README.md) to download it.
+- **A status line** at the bottom of Claude Code in the terminal. Install steps below.
+
+Both use the same numbers and the same "start of today", so they always agree.
+
+## Install the status line (Windows)
 
 ```powershell
 git clone https://github.com/Ahmad3752/claude-daily-budget.git
