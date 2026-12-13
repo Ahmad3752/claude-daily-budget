@@ -1,6 +1,6 @@
 # Budget Buddy (desktop app)
 
-A small pet that sits on top of your screen while you're working in Claude. It starts each day full of energy and gets more tired as you use up today's share of your weekly limit. When today's budget is gone it faints, and it wakes up full again after midnight.
+A small pet that sits in the corner of your screen while you're working in Claude. It starts each day full of energy and gets more tired as you use up today's share of your weekly limit. When today's budget is gone it faints, and it wakes up full again after midnight.
 
 Works with the Claude desktop app, Claude Code in the terminal, and Claude in VS Code.
 
@@ -13,13 +13,17 @@ Works with the Claude desktop app, Claude Code in the terminal, and Claude in VS
 
 ## Using it
 
-- **Where it shows:** only while a Claude window is the one you're using: the Claude desktop app, or a terminal or VS Code while Claude Code is running. Switch to anything else and it gets out of the way. You can change this in the tray menu.
-- **Click the pet** to switch between cat, plant and candle.
+- **What you see:** a small pet with one thin bar under it: how much of today's budget is left. The bar turns dark on a light screen and light on a dark one so you can always read it.
+- **Where it shows:** only while a Claude window is the one you're using: the Claude desktop app, or a terminal or VS Code while Claude Code is running. You can change this in the tray menu.
+- **Move your mouse toward it:** it turns to look at you, and up close it hops and waves.
+- **Poke it** (click): it reacts like Talking Tom. Cat: head says "Ow!", belly giggles, tail jumps. Plant: the flower loses petals, the pot wobbles. Candle: the flame flares up. Poke it a lot and it gets cross, then dizzy. Sounds can be turned off in the tray menu.
+- **The first poke opens your usage**, like typing `/usage`: today's budget, the 5-hour session and the week, each with when it resets. Switch between cat, plant and candle there. The card closes when you move away or click elsewhere.
 - **Drag** it anywhere. It remembers the spot.
-- **Its eyes follow your mouse.**
-- **×** hides it for the rest of the day. The app keeps running and counting in the background.
+- **Hide today** (in the usage card) hides it for the rest of the day. The app keeps running and counting in the background.
 - **To bring it back:** click the cat face in the tray (near the clock; it may be under the **^** arrow), or open **Budget Buddy** from the Start menu.
-- **Tray menu** (right-click the tray icon): pet, where it shows (Claude windows only, while Claude is running, or always), Start with Windows, Refresh now, Quit.
+- **Tray menu** (right-click the tray icon): pet, where it shows, sounds, Start with Windows, Refresh now, Quit.
+
+Clicks on the empty space around the pet go straight through to the window behind it.
 
 ## It never forgets today's usage
 
