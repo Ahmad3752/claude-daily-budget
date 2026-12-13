@@ -1,25 +1,29 @@
 # Budget Buddy (desktop app)
 
-A small cat that sits on top of your screen while Claude is open. It starts each day full of energy and gets more tired as you use up today's share of your weekly limit. When today's budget is gone it faints, and it wakes up full again after midnight.
+A small pet that sits on top of your screen while you're working in Claude. It starts each day full of energy and gets more tired as you use up today's share of your weekly limit. When today's budget is gone it faints, and it wakes up full again after midnight.
 
 Works with the Claude desktop app, Claude Code in the terminal, and Claude in VS Code.
 
 ## Install
 
 1. Go to the repo's [Releases](https://github.com/Ahmad3752/claude-daily-budget/releases) page.
-2. Download `Budget.Buddy_x.y.z_x64-setup.exe` and run it.
+2. Download the newest `Budget.Buddy_x.y.z_x64-setup.exe` and run it. Installing a new version over an old one is fine.
    Windows may say the app is from an unknown publisher, because it isn't code-signed: click **More info**, then **Run anyway**.
 3. Sign in to Claude Code once (run `claude` in a terminal) if you haven't already. The app reads your usage through that login.
 
-The cat appears in the bottom-right corner whenever a Claude app is running. Drag it anywhere and it remembers the spot.
-
 ## Using it
 
-- **Hover** to see what the cat is saying, and the **×** to hide it until Claude opens again.
-- **Double-click** to refresh the numbers right away. Otherwise they update every minute.
-- **Tray icon** (the cat face near the clock):
-  - left-click to show or hide the cat
-  - right-click for settings: Cat or Plant, Only show while Claude is open, Start with Windows, Refresh now, Quit
+- **Where it shows:** only while a Claude window is the one you're using: the Claude desktop app, or a terminal or VS Code while Claude Code is running. Switch to anything else and it gets out of the way. You can change this in the tray menu.
+- **Click the pet** to switch between cat, plant and candle.
+- **Drag** it anywhere. It remembers the spot.
+- **Its eyes follow your mouse.**
+- **×** hides it for the rest of the day. The app keeps running and counting in the background.
+- **To bring it back:** click the cat face in the tray (near the clock; it may be under the **^** arrow), or open **Budget Buddy** from the Start menu.
+- **Tray menu** (right-click the tray icon): pet, where it shows (Claude windows only, while Claude is running, or always), Start with Windows, Refresh now, Quit.
+
+## It never forgets today's usage
+
+Your usage comes from Claude's own servers, and the app saves where today started. Hiding it, quitting it or restarting your PC doesn't reset anything. If you close it in the morning and open it in the evening, it shows everything you used that day, not 100%.
 
 ## How the numbers work
 
@@ -31,7 +35,7 @@ The cat appears in the bottom-right corner whenever a Claude app is running. Dra
 
 - To read usage when Claude Code isn't running, the app calls the same usage address that Claude Code's `/usage` uses. Anthropic doesn't document it, so it could change. If it stops working, the app falls back to the numbers the status line last saved.
 - The app only reads your Claude Code login file (`~/.claude/.credentials.json`) to make that one usage request. It never changes or refreshes your login. If the login has expired, opening Claude Code once refreshes it.
-- "Only show while Claude is open" looks for a running `claude.exe`. If the cat doesn't appear with one of your Claude apps, turn that setting off in the tray menu so the cat always shows.
+- "Claude windows only" looks at which app is in front: `claude.exe` (the desktop app), or a terminal or VS Code while a `claude.exe` is running. If the pet doesn't appear with one of your Claude apps, pick "Show while Claude is running" or "Always show" in the tray menu.
 
 ## Build it yourself
 
