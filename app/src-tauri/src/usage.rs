@@ -35,12 +35,16 @@ pub struct Status {
     pub days_left: f64,
     /// Unix seconds when the weekly limit resets.
     pub reset_at: i64,
-    /// 5-hour window % used, when known.
+    /// 5-hour session % used, when known.
     pub five: Option<f64>,
+    /// Unix seconds when the 5-hour session resets, when known.
+    pub five_reset: Option<i64>,
     /// Unix seconds of the numbers' last update.
     pub updated: i64,
-    /// "cat" or "plant" (filled in by the app).
+    /// "cat", "plant" or "candle" (filled in by the app).
     pub pet: String,
+    /// Play sounds when poked (filled in by the app).
+    pub sound: bool,
 }
 
 /// Same shape the PowerShell status line writes.
@@ -110,8 +114,16 @@ fn read_token() -> Result<String, String> {
     Ok(token.to_string())
 }
 
-/// Returns (weekly %, weekly reset unix secs, 5-hour %).
-pub async fn fetch_live() -> Result<(f64, i64, Option<f64>), String> {
+/// One live usage reading.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    pub week: f64,
+    pub reset_at: i64,
+    pub five: Option<f64>,
+    pub five_reset: Option<i64>,
+}
+
+pub async fn fetch_live() -> Result<Reading, String> {
     let token = read_token()?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
@@ -133,14 +145,15 @@ pub async fn fetch_live() -> Result<(f64, i64, Option<f64>), String> {
     parse_usage(&v)
 }
 
-pub fn parse_usage(v: &Value) -> Result<(f64, i64, Option<f64>), String> {
+pub fn parse_usage(v: &Value) -> Result<Reading, String> {
     let sd = &v["seven_day"];
     let week = sd["utilization"]
         .as_f64()
         .ok_or_else(|| "No weekly usage in Claude's reply.".to_string())?;
-    let reset = parse_time(&sd["resets_at"]).ok_or_else(|| "No weekly reset time in Claude's reply.".to_string())?;
+    let reset_at = parse_time(&sd["resets_at"]).ok_or_else(|| "No weekly reset time in Claude's reply.".to_string())?;
     let five = v["five_hour"]["utilization"].as_f64();
-    Ok((week, reset, five))
+    let five_reset = parse_time(&v["five_hour"]["resets_at"]);
+    Ok(Reading { week, reset_at, five, five_reset })
 }
 
 fn parse_time(v: &Value) -> Option<i64> {
@@ -221,8 +234,9 @@ pub async fn refresh() -> Status {
     let prev = load_state();
     let now = Local::now();
     match fetch_live().await {
-        Ok((week, reset, five)) => {
-            let (status, state) = compute(week, reset, five, prev.as_ref(), now);
+        Ok(r) => {
+            let (mut status, state) = compute(r.week, r.reset_at, r.five, prev.as_ref(), now);
+            status.five_reset = r.five_reset;
             save_state(&state);
             status
         }
@@ -302,6 +316,46 @@ pub fn foreground_app() -> Option<(u32, String)> {
 
 #[cfg(not(windows))]
 pub fn foreground_app() -> Option<(u32, String)> {
+    None
+}
+
+/// How bright the screen is just around a rectangle (physical pixels), 0..1.
+/// Samples a few points just outside it, so the buddy itself isn't measured.
+#[cfg(windows)]
+pub fn backdrop_brightness(x: i32, y: i32, w: i32, h: i32) -> Option<f64> {
+    use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC, CLR_INVALID};
+    let pts = [
+        (x + w / 2, y + h + 3),
+        (x + w * 3 / 4, y + h + 3),
+        (x + w - 12, y + h + 3),
+        (x - 3, y + h - 30),
+        (x - 3, y + h / 2),
+        (x + w + 3, y + h - 30),
+        (x + w / 2, y - 3),
+    ];
+    unsafe {
+        let dc = GetDC(std::ptr::null_mut());
+        if dc.is_null() {
+            return None;
+        }
+        let mut sum = 0.0;
+        let mut n = 0.0;
+        for (px, py) in pts {
+            let c = GetPixel(dc, px, py);
+            if c == CLR_INVALID {
+                continue;
+            }
+            let (r, g, b) = ((c & 0xff) as f64, ((c >> 8) & 0xff) as f64, ((c >> 16) & 0xff) as f64);
+            sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+            n += 1.0;
+        }
+        ReleaseDC(std::ptr::null_mut(), dc);
+        if n > 0.0 { Some(sum / n) } else { None }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn backdrop_brightness(_x: i32, _y: i32, _w: i32, _h: i32) -> Option<f64> {
     None
 }
 
@@ -400,9 +454,10 @@ mod tests {
         assert_eq!(st.reset_at, 1797840000);
         let reply = json!({"five_hour":{"utilization":22.0,"resets_at":"2026-12-14T12:00:00+00:00"},
                            "seven_day":{"utilization":41.5,"resets_at":"2026-12-21T04:00:00.123456+00:00"}});
-        let (w, r, f) = parse_usage(&reply).unwrap();
-        assert_eq!(w, 41.5);
-        assert_eq!(f, Some(22.0));
-        assert_eq!(r, 1797825600);
+        let r = parse_usage(&reply).unwrap();
+        assert_eq!(r.week, 41.5);
+        assert_eq!(r.five, Some(22.0));
+        assert_eq!(r.reset_at, 1797825600);
+        assert_eq!(r.five_reset, Some(1797249600));
     }
 }
