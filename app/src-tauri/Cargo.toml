@@ -1,6 +1,6 @@
 [package]
 name = "budget-buddy"
-version = "0.2.0"
+version = "0.3.0"
 description = "A desktop cat that shows how much of today's Claude budget is left"
 authors = ["Ahmad3752"]
 license = "MIT"
@@ -22,7 +22,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 tokio = { version = "1", features = ["time"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 codegen-units = 1

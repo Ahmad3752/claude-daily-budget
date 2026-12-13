@@ -35,11 +35,13 @@ struct Settings {
     placed: bool,
     /// Date (YYYY-MM-DD) the buddy was hidden with the x. Hidden for the rest of that day.
     hidden_on: String,
+    /// Little sound effects when you poke it.
+    sound: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { pet: "cat".into(), mode: "focus".into(), placed: false, hidden_on: String::new() }
+        Self { pet: "cat".into(), mode: "focus".into(), placed: false, hidden_on: String::new(), sound: true }
     }
 }
 
@@ -102,7 +104,9 @@ fn update_settings(app: &AppHandle, f: impl FnOnce(&mut Settings)) -> Settings {
 fn current_status(app: &AppHandle) -> usage::Status {
     let st = app.state::<AppState>();
     let mut s = st.status.lock().unwrap().clone();
-    s.pet = st.settings.lock().unwrap().pet.clone();
+    let set = st.settings.lock().unwrap();
+    s.pet = set.pet.clone();
+    s.sound = set.sound;
     s
 }
 
@@ -238,6 +242,14 @@ fn set_pet(app: AppHandle, pet: String) {
     apply_pet(&app, &pet);
 }
 
+/// Let clicks on the window's empty, see-through parts fall through to the app below.
+#[tauri::command]
+fn set_click_through(app: AppHandle, on: bool) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_ignore_cursor_events(on);
+    }
+}
+
 fn apply_mode(app: &AppHandle, mode: &str) {
     update_settings(app, |s| s.mode = mode.to_string());
     for (id, item) in app.state::<AppState>().mode_items.lock().unwrap().iter() {
@@ -267,7 +279,7 @@ fn main() {
                 .build(),
         )
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![get_status, hide_widget, refresh_now, set_pet])
+        .invoke_handler(tauri::generate_handler![get_status, hide_widget, refresh_now, set_pet, set_click_through])
         .setup(|app| {
             let handle = app.handle().clone();
             let mut settings = load_settings(&handle);
@@ -294,6 +306,7 @@ fn main() {
                 let item = CheckMenuItem::with_id(app, format!("mode:{id}"), label, true, settings.mode == id, None::<&str>)?;
                 mode_items.push((id.to_string(), item));
             }
+            let sound_i = CheckMenuItem::with_id(app, "sound", "Sounds when poked", true, settings.sound, None::<&str>)?;
             let auto_on = handle.autolaunch().is_enabled().unwrap_or(false);
             let auto_i = CheckMenuItem::with_id(app, "auto", "Start with Windows", true, auto_on, None::<&str>)?;
             let refresh_i = MenuItem::with_id(app, "refresh", "Refresh now", true, None::<&str>)?;
@@ -313,12 +326,13 @@ fn main() {
             for (_, item) in &mode_items {
                 menu.append(item)?;
             }
-            menu.append_items(&[&auto_i, &seps[2], &refresh_i, &quit_i])?;
+            menu.append_items(&[&sound_i, &auto_i, &seps[2], &refresh_i, &quit_i])?;
 
             *app.state::<AppState>().pet_items.lock().unwrap() = pet_items;
             *app.state::<AppState>().mode_items.lock().unwrap() = mode_items;
 
             let auto_c = auto_i.clone();
+            let sound_c = sound_i.clone();
             let mut tray = TrayIconBuilder::with_id("tray")
                 .tooltip("Budget Buddy")
                 .menu(&menu)
@@ -336,6 +350,11 @@ fn main() {
                             "auto" => {
                                 let on = auto_c.is_checked().unwrap_or(false);
                                 let _ = if on { app.autolaunch().enable() } else { app.autolaunch().disable() };
+                            }
+                            "sound" => {
+                                let on = sound_c.is_checked().unwrap_or(true);
+                                update_settings(app, |s| s.sound = on);
+                                push_status(app);
                             }
                             "refresh" => spawn_refresh(app),
                             "quit" => app.exit(0),
@@ -381,6 +400,27 @@ fn main() {
                     decide(&h2);
                     tick = tick.wrapping_add(1);
                     std::thread::sleep(Duration::from_millis(FRONT_MS));
+                }
+            });
+
+            // Tell the pet whether the screen behind it is light or dark, so its bar stays readable.
+            let h4 = handle.clone();
+            std::thread::spawn(move || {
+                let mut last: Option<bool> = None;
+                loop {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    if !*h4.state::<AppState>().shown.lock().unwrap() {
+                        continue;
+                    }
+                    let Some(w) = h4.get_webview_window("main") else { continue };
+                    let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { continue };
+                    if let Some(lum) = usage::backdrop_brightness(pos.x, pos.y, size.width as i32, size.height as i32) {
+                        let light = lum > 0.5;
+                        if last != Some(light) {
+                            last = Some(light);
+                            let _ = w.emit("backdrop", light);
+                        }
+                    }
                 }
             });
 
