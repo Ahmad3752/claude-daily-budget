@@ -25,6 +25,7 @@ function face(m,pink){
   else if(m===2)mouth=`<ellipse cx="100" cy="109" rx="4" ry="5" fill="${INK}"/>`;
   else if(m===3)mouth=`<path d="M93 108 Q96.5 105.5 100 108 Q103.5 110.5 107 108" stroke="${INK}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
   else mouth=`<path d="M92 106 H108" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/><path d="M99 106 v5 a4 4 0 0 0 8 0 v-5 Z" fill="${pink}"/>`;
+  if(m<4)eyes=`<g class="look">${eyes}</g>`;
   const nose=`<path d="M96.5 99 L103.5 99 L100 103 Z" fill="${pink}"/>`;
   const cheeks=m<2?`<ellipse cx="71" cy="103" rx="6.5" ry="3.8" fill="${pink}" opacity=".6"/><ellipse cx="129" cy="103" rx="6.5" ry="3.8" fill="${pink}" opacity=".6"/>`:'';
   return eyes+nose+mouth+cheeks;
@@ -91,3 +92,38 @@ function plant(e){
   </svg>`;
 }
 
+
+function candle(e){
+  const m=moodOf(e),t=1-e;
+  const h=m===4?24:Math.round(28+e*84);          // melts down as energy drops
+  const top=182-h;
+  const wax=mix('#fff3dc','#e9dccb',t),side=mix('#f3dcb4','#d6c6b0',t),pool=mix('#fff9ee','#efe5d6',t);
+  const s=(0.55+e*0.6).toFixed(2);               // flame size
+  const drip=(n,x,len)=>`<path d="M${x-4} ${top+2} q0 ${len} 4 ${len} q4 0 4 -${len} Z" fill="${pool}"/>`;
+  const drips=drip(1,82,10+t*18)+drip(2,113,6+t*26);
+  const flame=m===4
+    ?`<g class="zz" stroke="#bdb6c4" stroke-width="3" fill="none" stroke-linecap="round"><path d="M100 ${top-8} q-6 -8 0 -16 q6 -8 0 -16"/><path d="M104 ${top-14} q-5 -7 0 -14 q5 -7 0 -14" opacity=".6"/></g>`
+    :`<circle cx="100" cy="${top-26}" r="${(22*s).toFixed(1)}" fill="#ffd65a" opacity="${(0.10+e*0.12).toFixed(2)}"/>
+      <g transform="translate(100 ${top-7}) scale(${s})"><g class="flick" style="--fd:${(0.18+t*0.5).toFixed(2)}s">
+        <path d="M0 -40 C14 -22 15 -6 0 2 C-15 -6 -14 -22 0 -40 Z" fill="#ff9a3c"/>
+        <path d="M0 -26 C8 -15 8 -5 0 0 C-8 -5 -8 -15 0 -26 Z" fill="#ffd65a"/>
+        <path d="M0 -12 C3 -8 3 -3 0 -1 C-3 -3 -3 -8 0 -12 Z" fill="#fff6d8"/></g></g>`;
+  const fy=top+Math.max(h*0.5,16);
+  const extra=m===0?extras(0,'#ff7a45').replace(/translate\(152 56\)/,`translate(140 ${top-30})`).replace(/translate\(48 66\)/,`translate(60 ${top-14})`)
+    :m===2?`<g class="zz" fill="#fff" font-family="Segoe UI,sans-serif" font-weight="700"><text x="128" y="${top-4}" font-size="16">z</text><text x="140" y="${top-16}" font-size="12">z</text></g>`
+    :m===3?`<path d="M128 ${top+10} q6 9 0 12.5 q-6 -3.5 0 -12.5 Z" fill="#8fd3ff"/>`:'';
+  return`<svg viewBox="28 16 170 186" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <ellipse cx="100" cy="195" rx="54" ry="6" fill="#000" opacity=".28"/>
+  <ellipse cx="100" cy="188" rx="50" ry="9" fill="#b98f52"/><ellipse cx="100" cy="184" rx="44" ry="7" fill="#d9b06a"/>
+  <path d="M74 ${top} V182 Q100 190 126 182 V${top} Z" fill="${wax}"/>
+  <path d="M112 ${top} V184 Q120 183 126 182 V${top} Z" fill="${side}"/>
+  ${drips}
+  <ellipse cx="100" cy="${top}" rx="26" ry="6.5" fill="${pool}"/>
+  <path d="M100 ${top} v-8" stroke="#3a3040" stroke-width="2.6" stroke-linecap="round"/>
+  ${flame}
+  <g transform="translate(100 ${fy}) scale(.46) translate(-100 -98)">${face(m,'#f4a3a0')}</g>
+  ${extra}
+  </svg>`;
+}
+
+const PETS={cat,plant,candle};
