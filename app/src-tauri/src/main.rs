@@ -152,16 +152,54 @@ fn native_show(w: &WebviewWindow, show: bool) {
     let _ = if show { w.show() } else { w.hide() };
 }
 
+/// Is the window really on screen? Asks Windows, so the answer can't drift
+/// from what the user sees.
+fn really_visible(w: &WebviewWindow, cached: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+        if let Ok(h) = w.hwnd() {
+            return unsafe { IsWindowVisible(h.0 as _) } != 0;
+        }
+    }
+    let _ = w;
+    cached
+}
+
 fn set_shown(app: &AppHandle, show: bool) {
     let st = app.state::<AppState>();
     let mut shown = st.shown.lock().unwrap();
-    if *shown == show {
-        return;
-    }
     if let Some(w) = app.get_webview_window("main") {
-        native_show(&w, show);
+        if really_visible(&w, *shown) != show {
+            native_show(&w, show);
+        }
         *shown = show;
     }
+}
+
+/// Let clicks fall through the window (or not). Done straight through Windows:
+/// the window library would also re-hide the buddy, because it doesn't know we
+/// showed it ourselves.
+fn native_click_through(w: &WebviewWindow, on: bool) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        };
+        if let Ok(h) = w.hwnd() {
+            unsafe {
+                let hwnd = h.0 as _;
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                let bits = (WS_EX_TRANSPARENT | WS_EX_LAYERED) as isize;
+                let new = if on { ex | bits } else { ex & !bits };
+                if new != ex {
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
+                }
+            }
+            return;
+        }
+    }
+    let _ = w.set_ignore_cursor_events(on);
 }
 
 fn is_hidden_today(app: &AppHandle) -> bool {
@@ -246,7 +284,7 @@ fn set_pet(app: AppHandle, pet: String) {
 #[tauri::command]
 fn set_click_through(app: AppHandle, on: bool) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.set_ignore_cursor_events(on);
+        native_click_through(&w, on);
     }
 }
 
