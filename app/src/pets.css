@@ -1,0 +1,20 @@
+/* Pet animations */
+svg .tail{transform-box:view-box;transform-origin:138px 168px;animation:sway var(--td,2s) ease-in-out infinite alternate}
+svg .wave{transform-box:view-box;transform-origin:68px 142px;animation:wave .7s ease-in-out infinite alternate}
+svg .blink{transform-box:view-box;transform-origin:100px 92px;animation:blink 4s infinite}
+svg .breathe{transform-box:view-box;transform-origin:100px 190px;animation:breathe var(--bd,3s) ease-in-out infinite}
+svg .zz text{animation:zz 2.6s ease-in infinite;opacity:0}
+svg .zz text:nth-child(2){animation-delay:.9s}
+svg .spin{transform-box:view-box;transform-origin:100px 50px;animation:spin 3s linear infinite}
+svg .tw{animation:tw 1.4s ease-in-out infinite alternate}
+svg .sway{transform-box:view-box;transform-origin:100px 146px;animation:psway var(--td,3s) ease-in-out infinite alternate}
+.still *{animation:none!important}
+@keyframes sway{from{transform:rotate(-8deg)}to{transform:rotate(10deg)}}
+@keyframes wave{from{transform:rotate(-12deg)}to{transform:rotate(18deg)}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes breathe{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.025)}}
+@keyframes zz{0%{opacity:0;transform:translate(0,0)}25%{opacity:1}100%{opacity:0;transform:translate(10px,-24px)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes tw{from{opacity:.3}to{opacity:1}}
+@keyframes psway{from{transform:rotate(-3deg)}to{transform:rotate(3deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
