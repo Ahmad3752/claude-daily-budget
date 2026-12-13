@@ -1,6 +1,6 @@
 [package]
 name = "budget-buddy"
-version = "0.3.0"
+version = "0.3.1"
 description = "A desktop cat that shows how much of today's Claude budget is left"
 authors = ["Ahmad3752"]
 license = "MIT"
