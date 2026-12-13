@@ -41,6 +41,18 @@ Your usage comes from Claude's own servers, and the app saves where today starte
 - The app only reads your Claude Code login file (`~/.claude/.credentials.json`) to make that one usage request. It never changes or refreshes your login. If the login has expired, opening Claude Code once refreshes it.
 - "Claude windows only" looks at which app is in front: `claude.exe` (the desktop app), or a terminal or VS Code while a `claude.exe` is running. If the pet doesn't appear with one of your Claude apps, pick "Show while Claude is running" or "Always show" in the tray menu.
 
+## Uninstall
+
+Use **Settings > Apps > Budget Buddy > Uninstall**. If Windows blocks that with "Error launching installer" (Smart App Control blocks unsigned uninstallers), run this in PowerShell instead:
+
+```powershell
+irm https://raw.githubusercontent.com/Ahmad3752/claude-daily-budget/main/app/uninstall.ps1 | iex
+```
+
+It quits the app and removes its files, its Apps entry, its start-with-Windows entry, its shortcuts and its settings. Your status line is left alone.
+
+You don't need to uninstall before updating: a new installer replaces the old version.
+
 ## Build it yourself
 
 You need [Node.js](https://nodejs.org) and [Rust](https://rustup.rs).
